@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TasmaniaWeb</title>
+    <style>
+        :root {
+            --primary: #4361ee;
+            --secondary: #3a0ca3;
+            --light: #f8f9fa;
+            --dark: #212529;
+            --danger: #d90429;
+        }
+        
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: var(--dark);
+            background-color: #f0f2f5;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        h1 {
+            color: var(--secondary);
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        button {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: background-color 0.2s;
+        }
+        
+        button:hover {
+            opacity: 0.9;
+        }
+        
+        .btn-primary {
+            background-color: var(--primary);
+            color: white;
+        }
+        
+        .btn-danger {
+            background-color: var(--danger);
+            color: white;
+        }
+        
+        .btn-secondary {
+            background-color: #6c757d;
+            color: white;
+        }
+        
+        #search {
+            flex-grow: 1;
+            padding: 8px 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        
+        .note-editor {
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        
+        #note-title {
+            width: 100%;
+            padding: 10px;
+            font-size: 18px;
+            margin-bottom: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        
+        #note-content {
+            width: 100%;
+            height: 200px;
+            padding: 10px;
+            font-size: 16px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            resize: vertical;
+        }
+        
+        .notes-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 20px;
+        }
+        
+        .note-card {
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            padding: 15px;
+            position: relative;
+            transition: transform 0.2s;
+        }
+        
+        .note-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        }
+        
+        .note-title {
+            font-weight: 600;
+            margin-bottom: 10px;
+            color: var(--secondary);
+        }
+        
+        .note-content {
+            color: var(--dark);
+            margin-bottom: 15px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+        }
+        
+        .note-date {
+            font-size: 12px;
+            color: #6c757d;
+            margin-bottom: 10px;
+        }
+        
+        .note-actions {
+            display: flex;
+            gap: 5px;
+            justify-content: flex-end;
+        }
+        
+        .hidden {
+            display: none;
+        }
+        
+        .status {
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        
+        .status.success {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        
+        .status.error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>TasmaniaWeb</h1>
+        <div class="controls">
+            <input type="text" id="search" placeholder="Search notes...">
+            <button id="new-note" class="btn-primary">New Note</button>
+            <button id="export-btn" class="btn-secondary">Export</button>
+            <button id="import-btn" class="btn-secondary">Import</button>
+            <input type="file" id="import-file" class="hidden" accept=".json">
+        </div>
+    </header>
+
+    <div class="note-editor">
+        <input type="text" id="note-title" placeholder="Note title">
+        <textarea id="note-content" placeholder="Write your note here..."></textarea>
+        <div class="controls">
+            <button id="save-note" class="btn-primary">Save Note</button>
+            <button id="cancel-edit" class="btn-secondary">Cancel</button>
+        </div>
+        <div id="status" class="status"></div>
+    </div>
+
+    <div id="notes-container" class="notes-container"></div>
+
+    <script>
+        // Database setup
+        const DB_NAME = 'notesDB';
+        const STORE_NAME = 'notes';
+        let db;
+        let currentNoteId = null;
+
+        // Initialize database
+        const initDB = () => {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, 1);
+                
+                request.onupgradeneeded = (event) => {
+                    db = event.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        const store = db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+                        store.createIndex('title', 'title', { unique: false });
+                        store.createIndex('createdAt', 'createdAt', { unique: false });
+                    }
+                };
+                
+                request.onsuccess = (event) => {
+                    db = event.target.result;
+                    resolve();
+                };
+                
+                request.onerror = (event) => {
+                    reject('Database error: ' + event.target.errorCode);
+                };
+            });
+        };
+
+        // DOM elements
+        const elements = {
+            search: document.getElementById('search'),
+            newNoteBtn: document.getElementById('new-note'),
+            saveNoteBtn: document.getElementById('save-note'),
+            cancelEditBtn: document.getElementById('cancel-edit'),
+            noteTitle: document.getElementById('note-title'),
+            noteContent: document.getElementById('note-content'),
+            notesContainer: document.getElementById('notes-container'),
+            exportBtn: document.getElementById('export-btn'),
+            importBtn: document.getElementById('import-btn'),
+            importFile: document.getElementById('import-file'),
+            status: document.getElementById('status')
+        };
+
+        // Create a new note
+        const createNewNote = () => {
+            currentNoteId = null;
+            elements.noteTitle.value = '';
+            elements.noteContent.value = '';
+            elements.status.textContent = '';
+            elements.status.className = 'status';
+        };
+
+        // Save note to database
+        const saveNote = () => {
+            const title = elements.noteTitle.value.trim();
+            const content = elements.noteContent.value.trim();
+            
+            if (!title || !content) {
+                showStatus('Title and content are required', 'error');
+                return;
+            }
+            
+            const note = {
+                title,
+                content,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+            };
+            
+            if (currentNoteId) {
+                note.id = currentNoteId;
+            }
+            
+            const transaction = db.transaction([STORE_NAME], 'readwrite');
+            const store = transaction.objectStore(STORE_NAME);
+            
+            const request = currentNoteId ? 
+                store.put(note) : 
+                store.add(note);
+            
+            request.onsuccess = () => {
+                showStatus(`Note ${currentNoteId ? 'updated' : 'saved'} successfully!`, 'success');
+                currentNoteId = request.result || currentNoteId;
+                loadNotes();
+            };
+            
+            request.onerror = () => {
+                showStatus('Error saving note', 'error');
+            };
+        };
+
+        // Load notes from database
+        const loadNotes = (searchTerm = '') => {
+            const transaction = db.transaction([STORE_NAME], 'readonly');
+            const store = transaction.objectStore(STORE_NAME);
+            const request = store.getAll();
+            
+            request.onsuccess = () => {
+                let notes = request.result;
+                
+                // Filter notes if search term exists
+                if (searchTerm) {
+                    const term = searchTerm.toLowerCase();
+                    notes = notes.filter(note => 
+                        note.title.toLowerCase().includes(term) || 
+                        note.content.toLowerCase().includes(term)
+                    );
+                }
+                
+                // Sort by creation date (newest first)
+                notes.sort((a, b) => 
+                    new Date(b.createdAt) - new Date(a.createdAt)
+                );
+                
+                renderNotes(notes);
+            };
+        };
+
+        // Render notes to the page
+        const renderNotes = (notes) => {
+            elements.notesContainer.innerHTML = '';
+            
+            if (notes.length === 0) {
+                elements.notesContainer.innerHTML = '<p>No notes found</p>';
+                return;
+            }
+            
+            notes.forEach(note => {
+                const noteCard = document.createElement('div');
+                noteCard.className = 'note-card';
+                
+                // Format date
+                const date = new Date(note.createdAt);
+                const formattedDate = `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
+                
+                noteCard.innerHTML = `
+                    <div class="note-title">${note.title}</div>
+                    <div class="note-date">${formattedDate}</div>
+                    <div class="note-content">${note.content}</div>
+                    <div class="note-actions">
+                        <button class="btn-primary edit" data-id="${note.id}">Edit</button>
+                        <button class="btn-danger delete" data-id="${note.id}">Delete</button>
+                    </div>
+                `;
+                
+                elements.notesContainer.appendChild(noteCard);
+            });
+            
+            // Add event listeners to action buttons
+            document.querySelectorAll('.edit').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const id = parseInt(e.target.dataset.id);
+                    editNote(id);
+                });
+            });
+            
+            document.querySelectorAll('.delete').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const id = parseInt(e.target.dataset.id);
+                    deleteNote(id);
+                });
+            });
+        };
+
+        // Edit existing note
+        const editNote = (id) => {
+            const transaction = db.transaction([STORE_NAME], 'readonly');
+            const store = transaction.objectStore(STORE_NAME);
+            const request = store.get(id);
+            
+            request.onsuccess = () => {
+                const note = request.result;
+                if (note) {
+                    currentNoteId = note.id;
+                    elements.noteTitle.value = note.title;
+                    elements.noteContent.value = note.content;
+                    elements.status.textContent = '';
+                    elements.status.className = 'status';
+                    
+                    // Scroll to editor
+                    document.querySelector('.note-editor').scrollIntoView({ behavior: 'smooth' });
+                }
+            };
+        };
+
+        // Delete note
+        const deleteNote = (id) => {
+            if (!confirm('Are you sure you want to delete this note?')) return;
+            
+            const transaction = db.transaction([STORE_NAME], 'readwrite');
+            const store = transaction.objectStore(STORE_NAME);
+            const request = store.delete(id);
+            
+            request.onsuccess = () => {
+                showStatus('Note deleted successfully', 'success');
+                loadNotes();
+            };
+            
+            request.onerror = () => {
+                showStatus('Error deleting note', 'error');
+            };
+        };
+
+        // Export database
+        const exportDB = () => {
+            const transaction = db.transaction([STORE_NAME], 'readonly');
+            const store = transaction.objectStore(STORE_NAME);
+            const request = store.getAll();
+            
+            request.onsuccess = () => {
+                const notes = request.result;
+                const dataStr = JSON.stringify(notes, null, 2);
+                const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+                
+                const exportFileDefaultName = `notes_export_${new Date().toISOString().slice(0,10)}.json`;
+                
+                const linkElement = document.createElement('a');
+                linkElement.setAttribute('href', dataUri);
+                linkElement.setAttribute('download', exportFileDefaultName);
+                linkElement.click();
+                
+                showStatus('Export completed successfully', 'success');
+            };
+        };
+
+        // Import database
+        const importDB = () => {
+            elements.importFile.click();
+        };
+
+        // Handle imported file
+        const handleImport = (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const notes = JSON.parse(e.target.result);
+                    
+                    if (!Array.isArray(notes)) {
+                        throw new Error('Invalid file format');
+                    }
+                    
+                    const transaction = db.transaction([STORE_NAME], 'readwrite');
+                    const store = transaction.objectStore(STORE_NAME);
+                    
+                    // Clear existing data
+                    store.clear();
+                    
+                    // Add imported notes
+                    notes.forEach(note => {
+                        store.add(note);
+                    });
+                    
+                    transaction.oncomplete = () => {
+                        showStatus(`${notes.length} notes imported successfully`, 'success');
+                        loadNotes();
+                        elements.importFile.value = ''; // Reset file input
+                    };
+                    
+                    transaction.onerror = () => {
+                        showStatus('Error importing notes', 'error');
+                    };
+                    
+                } catch (error) {
+                    showStatus('Invalid JSON file', 'error');
+                }
+            };
+            
+            reader.readAsText(file);
+        };
+
+        // Show status message
+        const showStatus = (message, type = '') => {
+            elements.status.textContent = message;
+            elements.status.className = `status ${type}`;
+            
+            // Auto-hide after 3 seconds
+            setTimeout(() => {
+                elements.status.textContent = '';
+                elements.status.className = 'status';
+            }, 3000);
+        };
+
+        // Event listeners
+        const setupEventListeners = () => {
+            elements.newNoteBtn.addEventListener('click', createNewNote);
+            elements.saveNoteBtn.addEventListener('click', saveNote);
+            elements.cancelEditBtn.addEventListener('click', createNewNote);
+            elements.search.addEventListener('input', (e) => loadNotes(e.target.value));
+            elements.exportBtn.addEventListener('click', exportDB);
+            elements.importBtn.addEventListener('click', importDB);
+            elements.importFile.addEventListener('change', handleImport);
+        };
+
+        // Initialize app
+        const initApp = async () => {
+            try {
+                await initDB();
+                setupEventListeners();
+                loadNotes();
+                createNewNote();
+                
+                // Enable offline capability
+                window.addEventListener('online', () => {
+                    showStatus('Back online', 'success');
+                });
+                
+                window.addEventListener('offline', () => {
+                    showStatus('Working offline - changes will sync when back online', 'status');
+                });
+                
+            } catch (error) {
+                showStatus(`Initialization failed: ${error}`, 'error');
+            }
+        };
+
+        // Start the application
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
